@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using DerpyNewbie.Common.Role;
 using UdonSharpEditor;
 using UnityEditor;
@@ -14,13 +15,29 @@ namespace DerpyNewbie.Common.Editor.Inspector
         private List<Issue> _issues = new List<Issue>();
 
         private ReorderableList _rolesList;
-        private List<int> _rolesExpanded = new List<int>();
+        private readonly List<EmbeddedInspector> _roleInspectors = new List<EmbeddedInspector>();
         private ReorderableList _playersList;
-        private List<int> _playersExpanded = new List<int>();
+        private readonly List<EmbeddedInspector> _playerInspectors = new List<EmbeddedInspector>();
+        private bool _refreshPending;
+        private int _roleDragIndex = -1;
+
+        private static float ElementPadding => EditorGUIUtility.standardVerticalSpacing;
+
+        // Keeps the foldout arrow from overlapping the ReorderableList drag handle
+        private const float FoldoutMargin = 12F;
 
         private void OnEnable()
         {
             FindIssues();
+        }
+
+        private void OnDisable()
+        {
+            if (_refreshPending && target != null)
+                Refresh();
+
+            _roleInspectors.ForEach(inspector => inspector.Dispose());
+            _playerInspectors.ForEach(inspector => inspector.Dispose());
         }
 
         public override void OnInspectorGUI()
@@ -44,78 +61,28 @@ namespace DerpyNewbie.Common.Editor.Inspector
 
             if (_rolesList == null || _playersList == null)
             {
-                _rolesExpanded = new List<int>();
                 _rolesList = new ReorderableList(serializedObject, roles)
                 {
                     drawHeaderCallback = rect => EditorGUI.LabelField(rect, "Roles"),
                     elementHeightCallback = index =>
+                        GetInspector(_roleInspectors, index).GetFieldHeight(roles.GetArrayElementAtIndex(index)) +
+                        ElementPadding * 2,
+                    drawElementCallback = (rect, index, _, _) =>
                     {
-                        if (!_rolesExpanded.Contains(index))
-                            return EditorGUIUtility.singleLineHeight * 4;
-
+                        rect.y += ElementPadding;
+                        rect.xMin += FoldoutMargin;
                         var element = roles.GetArrayElementAtIndex(index);
-                        if (element.objectReferenceValue == null)
-                            return EditorGUIUtility.singleLineHeight * 4;
+                        var role = element.objectReferenceValue as RoleData;
+                        var label = GetRoleLabel(role, index);
 
-                        var serializedElementObj = new SerializedObject(element.objectReferenceValue);
+                        var labelRect = new Rect(rect)
+                            { width = EditorGUIUtility.labelWidth, height = EditorGUIUtility.singleLineHeight };
+                        HandleRoleDrag(labelRect, role, index);
 
-                        return EditorGUIUtility.singleLineHeight *
-                               (5 + serializedElementObj.FindProperty("roleProperties").arraySize);
+                        if (GetInspector(_roleInspectors, index).DrawField(rect, element, label))
+                            _refreshPending = true;
                     },
-                    drawElementCallback = (rect, index, active, focused) =>
-                    {
-                        rect.height = EditorGUIUtility.singleLineHeight;
-                        rect.y += rect.height / 2;
-                        var element = roles.GetArrayElementAtIndex(index);
-
-                        EditorGUI.PropertyField(rect, element,
-                            new GUIContent(index == 0 ? "Default Role" : $"Element {index}"));
-
-                        if (element.objectReferenceValue == null)
-                            return;
-
-                        var serialized = new SerializedObject(element.objectReferenceValue);
-                        var roleName = serialized.FindProperty("roleName");
-                        var roleProperties = serialized.FindProperty("roleProperties");
-
-                        rect.y += rect.height;
-                        EditorGUI.PropertyField(rect, roleName, new GUIContent("Name"));
-
-                        rect.y += rect.height;
-                        switch (EditorGUI.Foldout(rect, _rolesExpanded.Contains(index), "Properties"))
-                        {
-                            case true when !_rolesExpanded.Contains(index):
-                                _rolesExpanded.Add(index);
-                                break;
-                            case false when _rolesExpanded.Contains(index):
-                                _rolesExpanded.Remove(index);
-                                break;
-                            case true:
-                                using (new EditorGUI.IndentLevelScope())
-                                {
-                                    rect.y += rect.height;
-                                    roleProperties.arraySize =
-                                        EditorGUI.DelayedIntField(rect, "Size", roleProperties.arraySize);
-                                    for (var i = 0; i < roleProperties.arraySize; i++)
-                                    {
-                                        rect.y += rect.height;
-                                        EditorGUI.PropertyField(rect, roleProperties.GetArrayElementAtIndex(i));
-                                    }
-                                }
-
-                                break;
-                        }
-
-                        if (serialized.ApplyModifiedProperties())
-                        {
-                            FindIssues();
-
-                            var actualInstance = ((RoleData)element.objectReferenceValue);
-                            if (actualInstance.gameObject.name != actualInstance.RoleName)
-                                actualInstance.gameObject.name = actualInstance.RoleName;
-                        }
-                    },
-                    onAddDropdownCallback = (rect, list) =>
+                    onAddDropdownCallback = (rect, _) =>
                     {
                         var menu = new GenericMenu();
                         menu.AddItem(new GUIContent("Add and assign generated RoleData"), false, () =>
@@ -123,7 +90,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
                             GenerateRole(roles);
 
                             // Auto-expand element
-                            _rolesExpanded.Add(roles.arraySize - 1);
+                            GetInspector(_roleInspectors, roles.arraySize - 1).Expanded = true;
 
                             FindIssues();
                         });
@@ -139,7 +106,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
 
                         menu.DropDown(rect);
                     },
-                    onRemoveCallback = (list) =>
+                    onRemoveCallback = list =>
                     {
                         var obj = roles.GetArrayElementAtIndex(list.index).objectReferenceValue;
                         if (obj != null)
@@ -152,80 +119,30 @@ namespace DerpyNewbie.Common.Editor.Inspector
                         if (lastArraySize == roles.arraySize)
                             roles.DeleteArrayElementAtIndex(list.index);
 
+                        RemoveInspector(_roleInspectors, list.index);
+
                         FindIssues();
-                    }
+                    },
                 };
 
-                _playersExpanded = new List<int>();
                 _playersList = new ReorderableList(serializedObject, players)
                 {
                     drawHeaderCallback = rect => EditorGUI.LabelField(rect, "Players"),
                     elementHeightCallback = index =>
+                        GetInspector(_playerInspectors, index).GetFieldHeight(players.GetArrayElementAtIndex(index)) +
+                        ElementPadding * 2,
+                    drawElementCallback = (rect, index, _, _) =>
                     {
-                        if (!_playersExpanded.Contains(index))
-                            return EditorGUIUtility.singleLineHeight * 4;
-
+                        rect.y += ElementPadding;
+                        rect.xMin += FoldoutMargin;
                         var element = players.GetArrayElementAtIndex(index);
-                        if (element.objectReferenceValue == null)
-                            return EditorGUIUtility.singleLineHeight * 4;
 
-                        var serializedElement = new SerializedObject(element.objectReferenceValue);
+                        var label = GetPlayerLabel(element.objectReferenceValue as RolePlayerData, index);
 
-                        return EditorGUIUtility.singleLineHeight *
-                               (5 + serializedElement.FindProperty("roles").arraySize);
+                        if (GetInspector(_playerInspectors, index).DrawField(rect, element, label))
+                            _refreshPending = true;
                     },
-                    drawElementCallback = (rect, index, active, focused) =>
-                    {
-                        rect.y += EditorGUIUtility.singleLineHeight / 2;
-                        rect.height = EditorGUIUtility.singleLineHeight;
-                        var element = players.GetArrayElementAtIndex(index);
-                        EditorGUI.PropertyField(rect, element);
-
-                        if (element.objectReferenceValue == null)
-                            return;
-
-                        var serialized = new SerializedObject(element.objectReferenceValue);
-                        var displayName = serialized.FindProperty("displayName");
-                        var playerRoles = serialized.FindProperty("roles");
-
-                        rect.y += rect.height;
-                        EditorGUI.PropertyField(rect, displayName);
-
-                        rect.y += rect.height;
-                        switch (EditorGUI.Foldout(rect, _playersExpanded.Contains(index), "Roles"))
-                        {
-                            case true when !_playersExpanded.Contains(index):
-                                _playersExpanded.Add(index);
-                                break;
-                            case false when _playersExpanded.Contains(index):
-                                _playersExpanded.Remove(index);
-                                break;
-                            case true:
-                                using (new EditorGUI.IndentLevelScope())
-                                {
-                                    rect.y += rect.height;
-                                    playerRoles.arraySize =
-                                        EditorGUI.DelayedIntField(rect, "Size", playerRoles.arraySize);
-                                    for (var i = 0; i < playerRoles.arraySize; i++)
-                                    {
-                                        rect.y += rect.height;
-                                        EditorGUI.PropertyField(rect, playerRoles.GetArrayElementAtIndex(i));
-                                    }
-                                }
-
-                                break;
-                        }
-
-                        if (serialized.ApplyModifiedProperties())
-                        {
-                            FindIssues();
-
-                            var actualInstance = ((RolePlayerData)element.objectReferenceValue);
-                            if (actualInstance.gameObject.name != actualInstance.DisplayName)
-                                actualInstance.gameObject.name = actualInstance.DisplayName;
-                        }
-                    },
-                    onAddDropdownCallback = (rect, list) =>
+                    onAddDropdownCallback = (rect, _) =>
                     {
                         var menu = new GenericMenu();
                         menu.AddItem(new GUIContent("Add and assign generated RolePlayerData"), false, () =>
@@ -233,7 +150,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
                             GeneratePlayer(players);
 
                             // Auto-expand element
-                            _playersExpanded.Add(players.arraySize - 1);
+                            GetInspector(_playerInspectors, players.arraySize - 1).Expanded = true;
 
                             FindIssues();
                         });
@@ -249,7 +166,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
 
                         menu.DropDown(rect);
                     },
-                    onRemoveCallback = (list) =>
+                    onRemoveCallback = list =>
                     {
                         var obj = players.GetArrayElementAtIndex(list.index).objectReferenceValue;
                         if (obj != null)
@@ -262,6 +179,8 @@ namespace DerpyNewbie.Common.Editor.Inspector
                         if (lastArraySize == players.arraySize)
                             players.DeleteArrayElementAtIndex(list.index);
 
+                        RemoveInspector(_playerInspectors, list.index);
+
                         FindIssues();
                     }
                 };
@@ -273,6 +192,109 @@ namespace DerpyNewbie.Common.Editor.Inspector
 
             if (serializedObject.ApplyModifiedProperties())
                 FindIssues();
+
+            // Renaming GameObjects on every keystroke makes editing sluggish, so wait until text editing ends.
+            if (_refreshPending && !EditorGUIUtility.editingTextField)
+                Refresh();
+        }
+
+        private void Refresh()
+        {
+            _refreshPending = false;
+            FindIssues();
+
+            var roles = serializedObject.FindProperty("availableRoles");
+            for (var i = 0; i < roles.arraySize; i++)
+            {
+                var role = roles.GetArrayElementAtIndex(i).objectReferenceValue as RoleData;
+                if (role != null && role.gameObject.name != role.RoleName)
+                    role.gameObject.name = role.RoleName;
+            }
+
+            var players = serializedObject.FindProperty("players");
+            for (var i = 0; i < players.arraySize; i++)
+            {
+                var player = players.GetArrayElementAtIndex(i).objectReferenceValue as RolePlayerData;
+                if (player != null && player.gameObject.name != player.DisplayName)
+                    player.gameObject.name = player.DisplayName;
+            }
+        }
+
+        /// <summary>
+        /// Lets the role element label be dragged like an object, e.g. onto a player's role field.
+        /// </summary>
+        /// <remarks>
+        /// Must be called before ReorderableList handles the event (i.e. from drawElementCallback),
+        /// so the drag starts as an object drag instead of reordering.
+        /// Reordering is still available from the drag handle.
+        /// </remarks>
+        private void HandleRoleDrag(Rect labelRect, RoleData role, int index)
+        {
+            var e = Event.current;
+
+            // rawType, since ReorderableList may have already used these events
+            if (e.rawType == EventType.MouseUp)
+            {
+                _roleDragIndex = -1;
+                return;
+            }
+
+            if (e.rawType == EventType.MouseDown)
+            {
+                if (e.button == 0 && role != null && labelRect.Contains(e.mousePosition))
+                    _roleDragIndex = index;
+                else if (_roleDragIndex == index)
+                    _roleDragIndex = -1;
+                return;
+            }
+
+            if (e.type != EventType.MouseDrag || _roleDragIndex != index || role == null)
+                return;
+
+            _roleDragIndex = -1;
+            GUIUtility.hotControl = 0;
+            DragAndDrop.PrepareStartDrag();
+            DragAndDrop.objectReferences = new UnityEngine.Object[] { role };
+            DragAndDrop.StartDrag(role.RoleName);
+            e.Use();
+        }
+
+        private static GUIContent GetRoleLabel(RoleData role, int index)
+        {
+            var roleName = role != null && !string.IsNullOrEmpty(role.RoleName) ? role.RoleName : $"Element {index}";
+            return new GUIContent(index == 0 ? $"{roleName} (Default)" : roleName);
+        }
+
+        private static GUIContent GetPlayerLabel(RolePlayerData player, int index)
+        {
+            if (player == null)
+                return new GUIContent($"Element {index}");
+
+            var displayName = !string.IsNullOrEmpty(player.DisplayName) ? player.DisplayName : $"Element {index}";
+            var roleNames = player.Roles == null
+                ? Array.Empty<string>()
+                : player.Roles.Where(role => role != null).Select(role => role.RoleName).ToArray();
+
+            return new GUIContent(roleNames.Length != 0
+                ? $"{displayName} ({string.Join(", ", roleNames)})"
+                : $"{displayName} (No Roles)");
+        }
+
+        private static EmbeddedInspector GetInspector(List<EmbeddedInspector> inspectors, int index)
+        {
+            while (inspectors.Count <= index)
+                inspectors.Add(new EmbeddedInspector());
+
+            return inspectors[index];
+        }
+
+        private static void RemoveInspector(List<EmbeddedInspector> inspectors, int index)
+        {
+            if (index >= inspectors.Count)
+                return;
+
+            inspectors[index].Dispose();
+            inspectors.RemoveAt(index);
         }
 
         private static RoleData GenerateRole(SerializedProperty roles)
@@ -555,7 +577,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
         {
             if (!arrayProperty.isArray) throw new ArgumentException("Non-array property was provided");
             var removed = 0;
-            for (int i = 0; i < arrayProperty.arraySize; i++)
+            for (var i = 0; i < arrayProperty.arraySize; i++)
             {
                 var element = arrayProperty.GetArrayElementAtIndex(i);
                 if (element.objectReferenceValue != null)
