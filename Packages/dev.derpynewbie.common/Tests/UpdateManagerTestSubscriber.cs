@@ -1,8 +1,7 @@
 ﻿using System.Collections.Generic;
-using DerpyNewbie.Common;
 using UdonSharp;
 
-namespace DerpyNewbie.Tests.Common
+namespace DerpyNewbie.Common.Tests
 {
     /// <summary>
     /// A subscriber for UpdateManagerTest. It is in the runtime test assembly because Unity can't add a component from

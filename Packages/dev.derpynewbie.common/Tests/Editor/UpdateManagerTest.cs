@@ -1,10 +1,9 @@
 ﻿using System.Collections.Generic;
 using System.Reflection;
-using DerpyNewbie.Common;
 using NUnit.Framework;
 using UnityEngine;
 
-namespace DerpyNewbie.Tests.Common
+namespace DerpyNewbie.Common.Tests.Editor
 {
     /// <summary>How <see cref="UpdateManager"/> calls its subscribers when they subscribe or unsubscribe in a callback.</summary>
     public class UpdateManagerTest
