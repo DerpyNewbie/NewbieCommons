@@ -13,8 +13,8 @@ namespace DerpyNewbie.Common
     /// <remarks>
     /// Subscribing twice is the same as once, unsubscribing something not subscribed does nothing, and both are safe
     /// from inside a callback: one unsubscribed during a pass leaves an empty slot that is packed after the pass, so no
-    /// other subscriber misses its call, and one subscribed during a pass is called in that pass. Destroyed
-    /// subscribers are skipped and dropped. Prefabs spawned at runtime can't have it injected; they find it with
+    /// other subscriber misses its call or its slow turn, and one subscribed during a pass is first called in the next
+    /// pass. Destroyed subscribers are skipped and dropped. Prefabs spawned at runtime can't have it injected; they find it with
     /// <see cref="Find"/> by its GameObject name, <see cref="ObjectName"/>.
     /// </remarks>
     [AddComponentMenu("Newbie Commons/Utils/UpdateManager")]
@@ -79,10 +79,12 @@ namespace DerpyNewbie.Common
 
         private void Run(int list, string eventName)
         {
-            if (_counts[list] == 0) return;
+            var count = _counts[list];
+            if (count == 0) return;
             _runningList = list;
-            // The live count and array: subscribers added during the pass run too
-            for (var i = 0; i < _counts[list]; i++)
+            // Only the ones subscribed when the pass began: one that unsubscribes and subscribes again in its callback
+            // is added at the end, and would otherwise be called again in this pass, forever
+            for (var i = 0; i < count; i++)
             {
                 var b = _lists[list][i];
                 if (b == null)
@@ -128,7 +130,17 @@ namespace DerpyNewbie.Common
         {
             if (!_hasHoles[list]) return;
             _hasHoles[list] = false;
-            _counts[list] = _lists[list].RemoveNullsInPlace(_counts[list]);
+            var items = _lists[list];
+            var count = _counts[list];
+            // Keeps a slow list's turn on the subscriber that was next: each slot emptied at or before the last one
+            // called moves the turn back by one, as an unsubscribe outside a pass does
+            var last = _slowIndices[list];
+            var emptied = 0;
+            for (var i = 0; i <= last && i < count; i++)
+                if (items[i] == null)
+                    emptied++;
+            _slowIndices[list] = last - emptied;
+            _counts[list] = items.RemoveNullsInPlace(count);
         }
 
         private void _EnsureInit()
