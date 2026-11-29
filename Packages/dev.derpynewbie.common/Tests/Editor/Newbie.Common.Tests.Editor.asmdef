@@ -5,7 +5,7 @@
         "UnityEditor.TestRunner",
         "DerpyNewbie.Common",
         "UdonSharp.Runtime",
-        "DerpyNewbie.Common.Tests.Helpers"
+        "DerpyNewbie.Common.Tests"
     ],
     "includePlatforms": [
         "Editor"

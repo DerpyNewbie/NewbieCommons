@@ -5,8 +5,8 @@ using UdonSharp;
 namespace DerpyNewbie.Tests.Common
 {
     /// <summary>
-    /// A subscriber for UpdateManagerTest. It is in a runtime assembly because Unity can't add a component from an
-    /// editor assembly. Outside Udon, <see cref="UdonSharpBehaviour.SendCustomEvent"/> calls these methods directly.
+    /// A subscriber for UpdateManagerTest. It is in the runtime test assembly because Unity can't add a component from
+    /// an editor assembly. Outside Udon, <see cref="UdonSharpBehaviour.SendCustomEvent"/> calls these methods directly.
     /// </summary>
     public class UpdateManagerTestSubscriber : UdonSharpBehaviour
     {
