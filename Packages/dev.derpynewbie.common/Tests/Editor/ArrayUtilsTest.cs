@@ -220,5 +220,84 @@ namespace DerpyNewbie.Common.Tests.Editor
             Assert.That(_strings.FindItem("invalid"), Is.EqualTo(-1));
             Assert.That(_strings.FindItem(null), Is.EqualTo(-1));
         }
+
+        [Test]
+        public void FindItemWithCountOnlySearchesLiveSlots()
+        {
+            var items = new[] { "a", "b", "b", null };
+            Assert.That(items.FindItem("b", 2), Is.EqualTo(1));
+            // A copy past the count isn't found
+            Assert.That(items.FindItem("b", 1), Is.EqualTo(-1));
+            Assert.That(items.FindItem(null, 3), Is.EqualTo(-1));
+            Assert.That(items.FindItem(null, 4), Is.EqualTo(3));
+            // A count past the length is the length
+            Assert.That(items.FindItem("b", 10), Is.EqualTo(1));
+            Assert.That(((string[])null).FindItem("a", 1), Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void EnsureCapacityTest()
+        {
+            var items = new[] { "a", "b" };
+            Assert.That(items.EnsureCapacity(2, 4), Is.SameAs(items));
+
+            var grown = items.EnsureCapacity(3, 4);
+            Assert.That(grown.Length, Is.EqualTo(6));
+            Assert.That(grown[0], Is.SameAs("a"));
+            Assert.That(grown[1], Is.SameAs("b"));
+            Assert.That(grown[2], Is.Null);
+
+            // At least the capacity asked for
+            Assert.That(items.EnsureCapacity(10, 4).Length, Is.EqualTo(10));
+            Assert.That(((string[])null).EnsureCapacity(1, 4).Length, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void RemoveItemAtIndexInPlaceTest()
+        {
+            var items = new[] { "a", "b", "c" };
+            var count = items.RemoveItemAtIndexInPlace(0, 3);
+            Assert.That(count, Is.EqualTo(2));
+            Assert.That(items, Is.EqualTo(new[] { "b", "c", null }));
+
+            count = items.RemoveItemAtIndexInPlace(1, count);
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(items, Is.EqualTo(new[] { "b", null, null }));
+
+            // Out of range: nothing changes
+            Assert.That(items.RemoveItemAtIndexInPlace(1, count), Is.EqualTo(1));
+            Assert.That(items.RemoveItemAtIndexInPlace(-1, count), Is.EqualTo(1));
+            Assert.That(items, Is.EqualTo(new[] { "b", null, null }));
+        }
+
+        [Test]
+        public void RemovingTheSameItemTwiceInPlaceLowersTheCountOnce()
+        {
+            // Removal that shifted without clearing the tail left a stale copy, so a second removal of the last item
+            // found it and took the count below zero
+            var items = new[] { "a", "b", null };
+            var count = 2;
+            for (var i = 0; i < 2; i++)
+            {
+                var index = items.FindItem("b", count);
+                if (index >= 0) count = items.RemoveItemAtIndexInPlace(index, count);
+            }
+
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(items, Is.EqualTo(new[] { "a", null, null }));
+        }
+
+        [Test]
+        public void RemoveNullsInPlaceTest()
+        {
+            var items = new[] { null, "a", null, "b", "c" };
+            var count = items.RemoveNullsInPlace(4);
+            Assert.That(count, Is.EqualTo(2));
+            // Slots past the count are left as they are
+            Assert.That(items, Is.EqualTo(new[] { "a", "b", null, null, "c" }));
+
+            Assert.That(new string[] { null, null }.RemoveNullsInPlace(2), Is.Zero);
+            Assert.That(_strings.RemoveNullsInPlace(0), Is.Zero);
+        }
     }
 }

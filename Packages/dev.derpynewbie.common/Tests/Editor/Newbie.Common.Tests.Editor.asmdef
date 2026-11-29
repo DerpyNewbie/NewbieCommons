@@ -3,8 +3,7 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
-        "DerpyNewbie.Common",
-        "UdonSharp.Runtime"
+        "DerpyNewbie.Common"
     ],
     "includePlatforms": [
         "Editor"

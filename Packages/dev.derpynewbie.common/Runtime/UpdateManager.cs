@@ -87,7 +87,9 @@ namespace DerpyNewbie.Common
                 var b = _lists[list][i];
                 if (b == null)
                 {
-                    // Unsubscribed during this pass, or destroyed without unsubscribing
+                    // Unsubscribed during this pass, or destroyed without unsubscribing: a destroyed one is cleared so
+                    // the pack drops it
+                    _lists[list][i] = null;
                     _hasHoles[list] = true;
                     continue;
                 }
@@ -103,11 +105,14 @@ namespace DerpyNewbie.Common
         {
             var count = _counts[list];
             if (count == 0) return;
-            var index = UpdateListLogic.NextSlowIndex(_slowIndices[list], count);
+            // Goes round in turn, back to the start after the last or after the list shrank
+            var index = _slowIndices[list] + 1;
+            if (index >= count || index < 0) index = 0;
             _slowIndices[list] = index;
             var b = _lists[list][index];
             if (b == null)
             {
+                _lists[list][index] = null;
                 _hasHoles[list] = true;
                 PackIfNeeded(list);
                 return;
@@ -123,7 +128,7 @@ namespace DerpyNewbie.Common
         {
             if (!_hasHoles[list]) return;
             _hasHoles[list] = false;
-            _counts[list] = UpdateListLogic.Pack(_lists[list], _counts[list]);
+            _counts[list] = _lists[list].RemoveNullsInPlace(_counts[list]);
         }
 
         private void _EnsureInit()
@@ -148,9 +153,9 @@ namespace DerpyNewbie.Common
             _EnsureInit();
             if (behaviour == null) return;
             var count = _counts[list];
-            if (UpdateListLogic.IndexOf(_lists[list], count, behaviour) >= 0) return;
+            if (_lists[list].FindItem(behaviour, count) >= 0) return;
 
-            _lists[list] = UpdateListLogic.EnsureCapacity(_lists[list], count + 1, InitialPoolSize);
+            _lists[list] = _lists[list].EnsureCapacity(count + 1, InitialPoolSize);
             _lists[list][count] = behaviour;
             _counts[list] = count + 1;
 #if UNITY_EDITOR && NEWBIECOMMONS_UPDATER_VERBOSE
@@ -162,7 +167,7 @@ namespace DerpyNewbie.Common
         {
             _EnsureInit();
             if (behaviour == null) return;
-            var index = UpdateListLogic.IndexOf(_lists[list], _counts[list], behaviour);
+            var index = _lists[list].FindItem(behaviour, _counts[list]);
             if (index < 0) return;
 #if UNITY_EDITOR && NEWBIECOMMONS_UPDATER_VERBOSE
             Debug.Log($"[UpdateManager] list {list}: remove {behaviour.name} at {index}");
@@ -175,7 +180,7 @@ namespace DerpyNewbie.Common
                 return;
             }
 
-            _counts[list] = UpdateListLogic.RemoveAt(_lists[list], _counts[list], index);
+            _counts[list] = _lists[list].RemoveItemAtIndexInPlace(index, _counts[list]);
             // Keeps a slow list's turn on the subscriber that was next
             if (index <= _slowIndices[list]) _slowIndices[list]--;
         }
@@ -183,7 +188,9 @@ namespace DerpyNewbie.Common
         private bool IsSubscribed(int list, UdonSharpBehaviour behaviour)
         {
             _EnsureInit();
-            return UpdateListLogic.IndexOf(_lists[list], _counts[list], behaviour) >= 0;
+            // A null would match an emptied slot
+            if (behaviour == null) return false;
+            return _lists[list].FindItem(behaviour, _counts[list]) >= 0;
         }
 
         #endregion
