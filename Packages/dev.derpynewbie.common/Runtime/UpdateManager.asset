@@ -12,7 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c333ccfdd0cbdbc4ca30cef2dd6e6b9b, type: 3}
   m_Name: UpdateManager
   m_EditorClassIdentifier: 
-  serializedUdonProgramAsset: {fileID: 11400000, guid: e057407521d50ce49866750244df6cf4, type: 2}
+  serializedUdonProgramAsset: {fileID: 11400000, guid: 3bf088801efd1094fb4c8da443360298,
+    type: 2}
   udonAssembly: 
   assemblyError: 
   sourceCsScript: {fileID: 11500000, guid: def30cf75646e6a409b877a73a0e0f6b, type: 3}
