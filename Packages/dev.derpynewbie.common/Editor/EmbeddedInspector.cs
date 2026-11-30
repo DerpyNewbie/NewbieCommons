@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UdonSharp;
 using UdonSharpEditor;
 using UnityEditor;
@@ -20,6 +21,10 @@ namespace DerpyNewbie.Common.Editor
         // Objects whose inspector is currently being drawn embedded. Prevents infinite recursion on circular references.
         private static readonly HashSet<Object> DrawingTargets = new HashSet<Object>();
 
+        private static readonly MethodInfo GetInspectorEditorTypeMethod = typeof(UdonSharpGUI).Assembly
+            .GetType("UdonSharpEditor.UdonSharpCustomEditorManager")
+            ?.GetMethod("GetInspectorEditorType", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+
         private UnityEditor.Editor _editor;
         private SerializedObject _serializedObject;
         private float _bodyHeight = -1;
@@ -37,10 +42,11 @@ namespace DerpyNewbie.Common.Editor
         }
 
         /// <summary>
-        /// When false, UdonSharpBehaviour targets are drawn as plain serialized fields without the UdonSharp header.
+        /// When false, UdonSharpBehaviour targets are drawn without the UdonSharp header.
         /// </summary>
         /// <remarks>
-        /// Custom editors draw the header themselves, so skipping it also skips the target's custom editor.
+        /// Custom editors draw the header themselves, so they must call
+        /// <see cref="NCGUI.DrawDefaultUdonSharpBehaviourHeader(Object, bool, bool)"/> instead of UdonSharpGUI's for this to apply.
         /// </remarks>
         public bool DrawUdonSharpHeader { get; set; }
 
@@ -206,10 +212,8 @@ namespace DerpyNewbie.Common.Editor
                 using (new EditorGUI.IndentLevelScope())
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    if (!DrawUdonSharpHeader && target is UdonSharpBehaviour)
-                    {
-                        UdonSharpGUI.DrawVariables(target);
-                    }
+                    if (target is UdonSharpBehaviour)
+                        DrawUdonSharpBody(target);
                     else
                     {
                         UnityEditor.Editor.CreateCachedEditor(target, null, ref _editor);
@@ -221,6 +225,32 @@ namespace DerpyNewbie.Common.Editor
             {
                 DrawingTargets.Remove(target);
             }
+        }
+
+        private void DrawUdonSharpBody(Object target)
+        {
+            // UdonSharp's editor for behaviours only draws through UI Toolkit, so the user's custom editor is created
+            // directly here. Calling OnInspectorGUI on it would only draw Unity's default inspector.
+            var editorType = GetUdonSharpCustomEditorType(target.GetType());
+            if (editorType == null)
+            {
+                if (DrawUdonSharpHeader && UdonSharpGUI.DrawDefaultUdonSharpBehaviourHeader(target)) return;
+                UdonSharpGUI.DrawVariables(target);
+                return;
+            }
+
+            UnityEditor.Editor.CreateCachedEditor(target, editorType, ref _editor);
+
+            using (new NCGUI.NoUdonSharpHeaderScope(!DrawUdonSharpHeader))
+                _editor.OnInspectorGUI();
+        }
+
+        /// <returns>The custom editor type registered for the UdonSharpBehaviour type, or null if there is none.</returns>
+        private static Type GetUdonSharpCustomEditorType(Type behaviourType)
+        {
+            // UdonSharpCustomEditorManager is internal, and resolves custom editors the same way UdonSharp's inspector does
+            var editorType = GetInspectorEditorTypeMethod?.Invoke(null, new object[] { behaviourType }) as Type;
+            return editorType != null && editorType.Name != "UdonSharpBehaviourOverrideEditor" ? editorType : null;
         }
 
         public void Dispose()

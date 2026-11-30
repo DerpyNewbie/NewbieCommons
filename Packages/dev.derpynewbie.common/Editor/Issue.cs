@@ -22,7 +22,7 @@ namespace DerpyNewbie.Common.Editor
         {
             if (AutoFixAction != null && SelectAction != null)
             {
-                NewbieCommonsEditorUtil.HelpBoxWithButton(
+                NCGUI.HelpBoxWithButton(
                     Message, MessageType,
                     "Select", SelectAction,
                     "Auto Fix", AutoFixAction,
@@ -31,7 +31,7 @@ namespace DerpyNewbie.Common.Editor
             }
             else if (AutoFixAction != null)
             {
-                NewbieCommonsEditorUtil.HelpBoxWithButton(
+                NCGUI.HelpBoxWithButton(
                     Message, MessageType,
                     "Auto Fix", AutoFixAction,
                     buttonWidth: buttonWidth
@@ -39,7 +39,7 @@ namespace DerpyNewbie.Common.Editor
             }
             else if (SelectAction != null)
             {
-                NewbieCommonsEditorUtil.HelpBoxWithButton(
+                NCGUI.HelpBoxWithButton(
                     Message, MessageType,
                     "Select", SelectAction,
                     buttonWidth: buttonWidth
@@ -47,7 +47,7 @@ namespace DerpyNewbie.Common.Editor
             }
             else
             {
-                NewbieCommonsEditorUtil.HelpBoxWithButton(
+                NCGUI.HelpBoxWithButton(
                     Message, MessageType
                 );
             }

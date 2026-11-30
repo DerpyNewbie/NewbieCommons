@@ -42,7 +42,7 @@ namespace DerpyNewbie.Common.Editor.Inspector
 
         public override void OnInspectorGUI()
         {
-            if (UdonSharpGUI.DrawDefaultUdonSharpBehaviourHeader(target)) return;
+            if (NCGUI.DrawDefaultUdonSharpBehaviourHeader(target)) return;
 
             serializedObject.Update();
 
